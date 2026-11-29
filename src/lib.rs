@@ -15,6 +15,16 @@ pub mod jobworkerp {
         }
     }
 }
+/// Interfaces a jobworkerp server calls and other servers implement, such as
+/// the registry a node registers itself with.
+#[allow(clippy::all, clippy::pedantic, clippy::nursery)]
+pub mod jobworkerp_outbound {
+    pub mod registry {
+        pub mod v1 {
+            tonic::include_proto!("jobworkerp_outbound.registry.v1");
+        }
+    }
+}
 pub mod built_in;
 pub mod client;
 pub mod command;
