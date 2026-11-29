@@ -31,6 +31,8 @@ fn main() {
                 "protobuf/jobworkerp/function/data/function.proto",
                 "protobuf/jobworkerp/function/service/function_set.proto",
                 "protobuf/jobworkerp/function/service/function.proto",
+                // interfaces jobworkerp calls and a registry implements
+                "protobuf/jobworkerp_outbound/registry/v1/node_registration.proto",
             ],
             &["protobuf"],
         )
