@@ -19,6 +19,9 @@ use anyhow::{Context, Result};
 use command_utils::protobuf::ProtobufDescriptor;
 use prost_reflect::MessageDescriptor;
 
+/// The method jobworkerp runs when a job names none.
+pub const DEFAULT_METHOD_NAME: &str = "run";
+
 /// Get `MethodSchema` from `method_proto_map` with using parameter
 ///
 /// # Arguments
@@ -28,7 +31,8 @@ use prost_reflect::MessageDescriptor;
 /// # Returns
 /// * `Ok(Some(MethodSchema))` - Method found
 /// * `Ok(None)` - `method_proto_map` is empty or None
-/// * `Err` - using specified but method not found, or multiple methods without using
+/// * `Err` - using specified but method not found, or multiple methods without
+///   using and none of them is `DEFAULT_METHOD_NAME`
 fn get_method_schema<'a>(
     method_proto_map: Option<&'a MethodProtoMap>,
     using: Option<&str>,
@@ -56,9 +60,13 @@ fn get_method_schema<'a>(
         });
     }
 
-    // If using is None, auto-select if only one method exists
+    // If using is None, auto-select if only one method exists. Otherwise the
+    // server runs DEFAULT_METHOD_NAME for an omitted method, so its schema is
+    // the one the job's arguments must match.
     if map.schemas.len() == 1 {
         Ok(map.schemas.values().next())
+    } else if let Some(default) = map.schemas.get(DEFAULT_METHOD_NAME) {
+        Ok(Some(default))
     } else {
         Err(anyhow::anyhow!(
             "Multiple methods available, 'using' required. Available: [{}]",
@@ -394,5 +402,60 @@ impl JobworkerpProto {
             None => String::new(),
         };
         Ok(output_text)
+    }
+}
+
+#[cfg(test)]
+mod method_selection_tests {
+    use super::get_method_schema;
+    use crate::jobworkerp::data::{MethodProtoMap, MethodSchema};
+
+    fn methods(names: &[&str]) -> MethodProtoMap {
+        MethodProtoMap {
+            schemas: names
+                .iter()
+                .map(|name| {
+                    (
+                        (*name).to_string(),
+                        MethodSchema {
+                            args_proto: format!("message {name} {{}}"),
+                            ..Default::default()
+                        },
+                    )
+                })
+                .collect(),
+        }
+    }
+
+    fn selected(map: &MethodProtoMap, using: Option<&str>) -> anyhow::Result<String> {
+        Ok(get_method_schema(Some(map), using)?
+            .expect("a method")
+            .args_proto
+            .clone())
+    }
+
+    #[test]
+    fn an_omitted_method_is_run_like_the_server_does() {
+        let map = methods(&["run", "run_with_client"]);
+        assert_eq!(selected(&map, None).unwrap(), "message run {}");
+        assert_eq!(
+            selected(&map, Some("run_with_client")).unwrap(),
+            "message run_with_client {}"
+        );
+    }
+
+    #[test]
+    fn a_single_method_is_chosen_whatever_its_name() {
+        assert_eq!(
+            selected(&methods(&["chat"]), None).unwrap(),
+            "message chat {}"
+        );
+    }
+
+    #[test]
+    fn several_methods_without_run_need_the_method_named() {
+        let error = selected(&methods(&["chat", "completion"]), None).unwrap_err();
+        assert!(format!("{error}").contains("'using' required"), "{error}");
+        assert!(selected(&methods(&["chat"]), Some("missing")).is_err());
     }
 }
