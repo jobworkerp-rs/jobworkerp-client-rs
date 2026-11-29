@@ -7,7 +7,7 @@ use jobworkerp_client::jobworkerp_outbound::registry::v1::{
     node_registration_service_client::NodeRegistrationServiceClient,
     node_registration_service_server::{NodeRegistrationService, NodeRegistrationServiceServer},
 };
-use std::time::Duration;
+use tonic::transport::server::TcpIncoming;
 use tonic::{Request, Response, Status};
 
 const NODE: &str = "host-a";
@@ -51,30 +51,24 @@ impl NodeRegistrationService for Registry {
 
 #[tokio::test]
 async fn a_registry_can_serve_the_contract_a_node_calls() {
+    // The listener stays bound and is handed to the server, so no other
+    // process can take the port in between and connecting needs no retry.
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    drop(listener);
     let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
     let server = tokio::spawn(async move {
         tonic::transport::Server::builder()
             .add_service(NodeRegistrationServiceServer::new(Registry))
-            .serve_with_shutdown(address, async {
+            .serve_with_incoming_shutdown(TcpIncoming::from(listener), async {
                 let _ = shutdown_rx.await;
             })
             .await
             .unwrap();
     });
 
-    let mut client = tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            match NodeRegistrationServiceClient::connect(format!("http://{address}")).await {
-                Ok(client) => break client,
-                Err(_) => tokio::time::sleep(Duration::from_millis(10)).await,
-            }
-        }
-    })
-    .await
-    .expect("connect to the test registry");
+    let mut client = NodeRegistrationServiceClient::connect(format!("http://{address}"))
+        .await
+        .expect("connect to the test registry");
 
     let register = |token: &str| RegisterNodeRequest {
         name: NODE.to_string(),
@@ -85,11 +79,7 @@ async fn a_registry_can_serve_the_contract_a_node_calls() {
         registrar_id: REGISTRAR.to_string(),
         join_token: token.to_string(),
     };
-    let response = client
-        .register(register("secret"))
-        .await
-        .unwrap()
-        .into_inner();
+    let response = client.register(register(TOKEN)).await.unwrap().into_inner();
     assert_eq!(response.heartbeat_interval_sec, 30);
     let refused = client.register(register("wrong")).await.unwrap_err();
     assert_eq!(refused.code(), tonic::Code::Unauthenticated);
@@ -101,7 +91,7 @@ async fn a_registry_can_serve_the_contract_a_node_calls() {
     };
     assert!(
         client
-            .heartbeat(heartbeat("r1"))
+            .heartbeat(heartbeat(REGISTRAR))
             .await
             .unwrap()
             .into_inner()
