@@ -359,3 +359,7 @@ spec-docs/
 mcp-settings.toml
 /temp/
 
+
+# Local agent and editor tool state
+.serena/
+.codex

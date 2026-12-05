@@ -3,7 +3,9 @@
 //! This module provides helper functions for string manipulation,
 //! JSON hierarchy formatting, and other display-related utilities.
 
+use std::ffi::OsStr;
 use std::fmt::Write;
+use std::io::IsTerminal;
 
 use serde_json::Value as JsonValue;
 
@@ -146,18 +148,39 @@ pub fn json_value_to_string(value: &JsonValue) -> String {
 /// Check if terminal output supports colors
 #[must_use]
 pub fn supports_color() -> bool {
-    // Check if output is to a TTY and color environment variables
-    atty::is(atty::Stream::Stdout)
-        && std::env::var_os("NO_COLOR").is_none()
-        && std::env::var("TERM")
-            .map(|term| term != "dumb")
-            .unwrap_or(true)
+    color_enabled(
+        std::io::stdout().is_terminal(),
+        std::env::var_os("NO_COLOR").as_deref(),
+        std::env::var("TERM").ok().as_deref(),
+    )
+}
+
+/// Colors only for a terminal, unless `NO_COLOR` is set (to any value) or the
+/// terminal is `dumb`; an unset `TERM` (as on Windows) allows them.
+fn color_enabled(is_tty: bool, no_color: Option<&OsStr>, term: Option<&str>) -> bool {
+    is_tty && no_color.is_none() && term != Some("dumb")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn color_is_enabled_only_on_a_capable_terminal() {
+        let tty = true;
+        let not_tty = false;
+        let no_color = Some(OsStr::new("1"));
+        let xterm = Some("xterm-256color");
+
+        assert!(color_enabled(tty, None, None));
+        assert!(color_enabled(tty, None, xterm));
+        assert!(!color_enabled(not_tty, None, xterm));
+        assert!(!color_enabled(tty, no_color, xterm));
+        // NO_COLOR disables colors whatever its value, even empty.
+        assert!(!color_enabled(tty, Some(OsStr::new("")), xterm));
+        assert!(!color_enabled(tty, None, Some("dumb")));
+    }
 
     #[test]
     fn test_truncate_string() {

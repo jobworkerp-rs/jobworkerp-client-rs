@@ -1,0 +1,279 @@
+name: Release
+
+# Maintained in the private source repository and published here by its
+# release sync together with the rest of .github/; edit it there, not here.
+# The release sync pushes a vMAJOR.MINOR.PATCH tag, which builds the
+# jobworkerp-client binary for every supported platform and attaches the
+# archives, SHA256SUMS and build provenance attestations to the GitHub Release
+# for the tag. Tests run in the private CI before a release is tagged; this
+# workflow only builds, so that the build of every published artifact is
+# publicly visible.
+#
+# Only a tag push (which needs write access) may start this workflow, the
+# build jobs get a read-only token and run on GitHub-hosted runners only, and
+# every job is limited to GitHub so that the private source, which tracks this
+# file, never runs it. The private source checks these rules on every change
+# (scripts/test-public-release-workflow.py).
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: read
+
+# A re-pushed tag re-runs this; let a fresh run supersede an in-flight one
+# without cancelling (avoid a half-uploaded release).
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+# `shell: bash` makes every step run as `bash -e -o pipefail`.
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+  RUST_BACKTRACE: '1'
+  # Every binary shipped in each archive.
+  BINARIES: jobworkerp-client
+
+jobs:
+  # The license listing of every crate linked into the binary, shipped in
+  # each archive. It fails on a license about.toml does not accept.
+  licenses:
+    name: Third-party licenses
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+
+      - name: Install cargo-about
+        uses: sutr-app/portable-binary-release/install-cargo-about@5d418450aa2aabbdf39c21e44c5696bc695ab594 # v1.0.2
+
+      - name: Generate license listing
+        run: |
+          mkdir -p dist
+          bash scripts/generate-third-party-licenses.sh dist/THIRD-PARTY-LICENSES.txt
+
+      - name: Upload license listing
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: third-party-licenses
+          path: dist/THIRD-PARTY-LICENSES.txt
+          if-no-files-found: error
+
+  build:
+    name: Build ${{ matrix.name }}
+    if: github.server_url == 'https://github.com'
+    needs: licenses
+    runs-on: ${{ matrix.runs_on }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Linux binaries link musl statically so that they run on any
+          # distribution. Each is built natively on its architecture so the
+          # binary check can run it.
+          - name: linux-x86_64
+            runs_on: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+          - name: linux-aarch64
+            runs_on: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+          # 11.0 is the oldest macOS Rust supports on Apple Silicon.
+          - name: darwin-arm64
+            runs_on: macos-15
+            target: aarch64-apple-darwin
+            extra_env: MACOSX_DEPLOYMENT_TARGET=11.0
+    steps:
+      # build.rs compiles the protobuf submodule.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+
+      - name: Export platform settings
+        env:
+          EXTRA_ENV: ${{ matrix.extra_env }}
+        run: |
+          for kv in ${EXTRA_ENV}; do
+            echo "${kv}" >>"${GITHUB_ENV}"
+          done
+
+      # musl-gcc compiles the C code of ring for the musl targets.
+      - name: Install musl tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends musl-tools
+
+      - name: Install protoc
+        uses: sutr-app/portable-binary-release/install-protoc@5d418450aa2aabbdf39c21e44c5696bc695ab594 # v1.0.2
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+
+      # No Rust cache: GitHub scopes caches to the ref, and a tag-only
+      # workflow can never restore what a previous tag saved.
+      - name: Show build environment
+        env:
+          EXTRA_ENV: ${{ matrix.extra_env }}
+        run: |
+          uname -a
+          if [ "$(uname -s)" = Darwin ]; then
+            sw_vers
+            xcrun --show-sdk-version || true
+          else
+            grep -E '^(NAME|VERSION)=' /etc/os-release
+          fi
+          rustc --version --verbose
+          "${PROTOC}" --version
+          echo "platform settings: ${EXTRA_ENV}"
+
+      - name: Build
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          cargo build --release --locked --target "${TARGET}" --bin jobworkerp-client
+
+      - name: Download license listing
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: third-party-licenses
+          path: licenses
+
+      - name: List built binaries
+        id: built
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          echo "version=${GITHUB_REF_NAME#v}" >>"${GITHUB_OUTPUT}"
+          echo 'files<<EOF' >>"${GITHUB_OUTPUT}"
+          for binary in ${BINARIES}; do
+            echo "target/${TARGET}/release/${binary}" >>"${GITHUB_OUTPUT}"
+          done
+          echo EOF >>"${GITHUB_OUTPUT}"
+
+      # What makes a release unusable on the user's machine. Linux binaries
+      # must be static executables; macOS binaries link only system libraries
+      # and run on the documented floor. Each binary must report
+      # "<name> <release version>".
+      - name: Verify Linux binaries
+        if: runner.os == 'Linux'
+        uses: sutr-app/portable-binary-release/verify-binary@5d418450aa2aabbdf39c21e44c5696bc695ab594 # v1.0.2
+        with:
+          files: ${{ steps.built.outputs.files }}
+          kind: executable
+          linkage: static
+          expected-version: ${{ steps.built.outputs.version }}
+
+      - name: Verify macOS binaries
+        if: runner.os == 'macOS'
+        uses: sutr-app/portable-binary-release/verify-binary@5d418450aa2aabbdf39c21e44c5696bc695ab594 # v1.0.2
+        with:
+          files: ${{ steps.built.outputs.files }}
+          kind: executable
+          macos-deployment-target: ${{ env.MACOSX_DEPLOYMENT_TARGET }}
+          allowed-deps: /usr/lib/* /System/Library/*
+          expected-version: ${{ steps.built.outputs.version }}
+
+      # COPYFILE_DISABLE keeps macOS tar from adding AppleDouble (._*) files.
+      - name: Package
+        env:
+          FILES: ${{ steps.built.outputs.files }}
+          TARGET: ${{ matrix.target }}
+          COPYFILE_DISABLE: '1'
+        run: |
+          stage="jobworkerp-client-${TARGET}"
+          mkdir -p "dist/${stage}"
+          # shellcheck disable=SC2086 # one path per word
+          cp ${FILES} "dist/${stage}/"
+          cp LICENSE licenses/THIRD-PARTY-LICENSES.txt README.md README_ja.md "dist/${stage}/"
+          tar -C dist -czf "dist/${stage}.tar.gz" "${stage}"
+          rm -rf "dist/${stage:?}"
+          ls -l dist
+
+      # Stored uncompressed: the archive is already gzip-compressed.
+      - name: Upload build artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.name }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+
+  # Holds the release write token and signs the provenance of what the build
+  # jobs produced.
+  publish:
+    name: Publish GitHub Release
+    if: github.server_url == 'https://github.com'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          # The build matrix names (linux-x86_64, ...), not the license listing.
+          pattern: '*-*64'
+          path: dist
+          merge-multiple: true
+
+      # The sync commit body lists the changes since the previous public
+      # release and ends with an "Upstream-Tag: <tag>" trailer. A tag on an
+      # older sync commit means the release had no public source changes.
+      - name: Write checksums and release notes
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          ls -l dist
+          (cd dist && sha256sum -- *.tar.gz >SHA256SUMS && cat SHA256SUMS)
+          message=$(git log -1 --format=%B HEAD)
+          if printf '%s\n' "${message}" | grep -Fqx "Upstream-Tag: ${TAG_NAME}"; then
+            printf '%s\n' "${message}" | awk 'NR > 2 && !/^Upstream-Tag: /' >release-notes.md
+          else
+            echo "No source changes since the previous release." >release-notes.md
+          fi
+          cat release-notes.md
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*.tar.gz
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ${{ github.ref_name }}
+          body_path: release-notes.md
+          fail_on_unmatched_files: true
+          files: |
+            dist/*.tar.gz
+            dist/SHA256SUMS

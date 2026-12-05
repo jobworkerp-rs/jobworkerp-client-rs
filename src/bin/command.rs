@@ -1,7 +1,7 @@
 // command line function to interact with jobworkerp grpc api (CRUD)
 // arguments:
 //
-// command: jobworkerp-cli
+// command: jobworkerp-client
 //
 // subcommands:
 // - runner
@@ -40,7 +40,8 @@ use jobworkerp_client::{
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
 #[derive(Parser, Debug)]
-#[clap(name = "jobworkerp-cli", version, author = "sutr")]
+// The release checks that `--version` reports the binary's file name.
+#[clap(name = env!("CARGO_BIN_NAME"), version, author)]
 struct Opts {
     #[clap(short, long, default_value = "http://localhost:9000")]
     address: String,
@@ -66,9 +67,14 @@ pub(crate) enum SubCommand {
 #[tokio::main]
 async fn main() {
     dotenvy::dotenv().ok();
+    // Parsed before logging starts, so that --version and --help (which exit
+    // here) neither log nor create a log file.
+    let opts: Opts = Opts::parse();
     // node specific str (based on ip)
-    let log_filename =
-        command_utils::util::tracing::create_filename_with_ip_postfix("jobworkerp-client", "log");
+    let log_filename = command_utils::util::tracing::create_filename_with_ip_postfix(
+        env!("CARGO_BIN_NAME"),
+        "log",
+    );
     let conf = command_utils::util::tracing::load_tracing_config_from_env().unwrap_or_default();
     command_utils::util::tracing::tracing_init(LoggingConfig {
         file_name: Some(log_filename),
@@ -86,7 +92,6 @@ async fn main() {
         ("user_id".to_string(), user_id),
     ]);
 
-    let opts: Opts = Opts::parse();
     let address = opts.address.clone();
     let timeout = opts.timeout.map(Duration::from_millis);
     let client = JobworkerpClient::new(address, timeout).await.unwrap();
@@ -145,5 +150,10 @@ mod tests {
             Opts::command().get_version(),
             Some(env!("CARGO_PKG_VERSION"))
         );
+    }
+
+    #[test]
+    fn author_follows_the_package_authors() {
+        assert_eq!(Opts::command().get_author(), Some("sutr-app"));
     }
 }
