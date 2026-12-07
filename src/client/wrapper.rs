@@ -1086,7 +1086,11 @@ fn pass_args_as_workflow_run_args(
 ///     execution_id is correctly typed as string) the caller gets the documented WorkflowRunArgs
 ///     semantics. Callers who actually want `payload` to be the input must use
 ///     [`wrap_args_as_workflow_input`] explicitly.
-fn shape_args_for_workflow_runner(
+///
+/// Public so that callers which inspect a workflow before running it (for example a check of what
+/// a WORKFLOW worker would receive as `$workflow.input`) derive the args exactly as the enqueue
+/// paths of this wrapper do.
+pub fn shape_args_for_workflow_runner(
     is_workflow_runner: bool,
     worker_name: &str,
     args_json: serde_json::Value,
