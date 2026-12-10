@@ -1,6 +1,6 @@
 [package]
 name = "jobworkerp-client"
-version = "0.7.1"
+version = "0.7.2"
 authors = ["sutr-app"]
 edition = "2024"
 license = "MIT"
@@ -27,9 +27,8 @@ opentelemetry = { version = "0.32" }
 prost = "0.14"
 prost-types = "0.14"
 prost-reflect = { version = "0.16", features = ["serde"] }
-# force ring. ref. https://github.com/rustls/rustls/issues/1938
 rustls = { version = "0.23", default-features = false, features = [
-    "ring",
+    "aws_lc_rs",
     "logging",
     "std",
     "tls12",
@@ -41,7 +40,7 @@ serde_json = { version = "1" }
 serde_yaml = { version = "0.9" }
 regex = { version = "1" }
 thiserror = { version = "2" }
-tonic = { version = "0.14", features = ["tls-ring", "tls-webpki-roots"] }
+tonic = { version = "0.14", features = ["tls-aws-lc", "tls-webpki-roots"] }
 tonic-prost = { version = "0.14" }
 tokio = { version = "1", features = ["full"] }
 tokio-stream = "0.1"

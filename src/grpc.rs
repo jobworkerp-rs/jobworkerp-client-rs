@@ -52,8 +52,7 @@ impl GrpcConnection {
         //     }
         // }
         let endpoint = if use_tls {
-            // https://github.com/rustls/rustls/issues/1938
-            let _ = rustls::crypto::ring::default_provider().install_default();
+            crate::tls::install_default_crypto_provider();
             endpoint.tls_config(ClientTlsConfig::new().with_enabled_roots())?
         } else {
             endpoint
