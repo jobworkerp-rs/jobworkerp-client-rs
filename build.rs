@@ -26,6 +26,9 @@ fn main() {
                 // worker instance
                 "protobuf/jobworkerp/data/worker_instance.proto",
                 "protobuf/jobworkerp/service/worker_instance.proto",
+                // plugin install
+                "protobuf/jobworkerp/data/plugin.proto",
+                "protobuf/jobworkerp/service/plugin.proto",
                 // functions
                 "protobuf/jobworkerp/function/data/function_set.proto",
                 "protobuf/jobworkerp/function/data/function.proto",

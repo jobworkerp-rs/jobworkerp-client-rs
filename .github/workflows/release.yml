@@ -12,8 +12,7 @@ name: Release
 # Only a tag push (which needs write access) may start this workflow, the
 # build jobs get a read-only token and run on GitHub-hosted runners only, and
 # every job is limited to GitHub so that the private source, which tracks this
-# file, never runs it. The private source checks these rules on every change
-# (scripts/test-public-release-workflow.py).
+# file, never runs it. The private source checks these rules on every change.
 on:
   push:
     tags:
@@ -46,7 +45,7 @@ jobs:
   licenses:
     name: Third-party licenses
     if: github.server_url == 'https://github.com'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -114,7 +113,7 @@ jobs:
             echo "${kv}" >>"${GITHUB_ENV}"
           done
 
-      # musl-gcc compiles the C code of ring for the musl targets.
+      # musl-gcc compiles the C code of aws-lc-sys for the musl targets.
       - name: Install musl tools
         if: runner.os == 'Linux'
         run: |
@@ -225,7 +224,7 @@ jobs:
     name: Publish GitHub Release
     if: github.server_url == 'https://github.com'
     needs: build
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: write

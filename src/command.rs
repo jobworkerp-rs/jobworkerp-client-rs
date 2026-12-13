@@ -31,6 +31,7 @@ pub mod job;
 pub mod job_result;
 pub mod job_status;
 pub mod manifest;
+pub mod plugin;
 pub mod runner;
 pub mod worker;
 pub mod worker_instance;
@@ -132,3 +133,6 @@ impl IdValue for crate::jobworkerp::function::data::FunctionSetId {
         self.value
     }
 }
+
+/// Hint for an `UNAUTHENTICATED` response.
+pub const AUTH_HINT: &str = "Hint: Authentication required. Set the AUTH_TOKEN environment variable to the server's AUTH_TOKEN";

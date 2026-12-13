@@ -55,7 +55,7 @@ jobworkerp-client [--address <URL>] [--timeout <ミリ秒>] <COMMAND>
 ```
 
 - `--address` は jobworkerp の gRPC エンドポイント (既定値 `http://localhost:9000`)。`https://` の URL なら TLS で接続します
-- コマンド: `runner`、`worker`、`function`、`function-set`、`job`、`job-result`、`job-status`、`worker-instance`、`manifest`。サブコマンドとオプションは `jobworkerp-client <COMMAND> --help` で確認できます
+- コマンド: `runner`、`worker`、`function`、`function-set`、`job`、`job-result`、`job-status`、`worker-instance`、`manifest`、`plugin`。サブコマンドとオプションは `jobworkerp-client <COMMAND> --help` で確認できます
 - 一覧・検索系のコマンドは `--format table|card|json` (既定値 `table`) を受け付けます
 
 例:
@@ -82,6 +82,7 @@ jobworkerp-client job-result listen --job-id <JOB_ID> --worker "SleepWorker" --t
 ### 環境
 
 - `SESSION_ID` と `USER_ID` は、すべてのリクエストに metadata として付きます (`SESSION_ID` が無ければ新しく生成し、`USER_ID` の既定値は `unknown`)
+- `AUTH_TOKEN` を設定すると、すべてのリクエストに `jobworkerp-auth` metadata として付きます (`AUTH_TOKEN` を設定したサーバー向け)。空の値でも付けます (そうしたサーバーは空のヘッダーを求めます)。TLS (`https://`) を使わなければ、token は平文で流れます
 - 起動時に作業ディレクトリの `.env` を読み込みます
 - 実行ごとに、作業ディレクトリに `jobworkerp-client_<suffix>.log` という名前のログファイルを書きます
 
@@ -91,9 +92,14 @@ jobworkerp-client job-result listen --job-id <JOB_ID> --worker "SleepWorker" --t
 - [docs/function-set-yaml.md](docs/function-set-yaml.md): YAML ファイルから function set を登録する
 - [docs/manifest-yaml.md](docs/manifest-yaml.md): 1 つの YAML manifest から worker と function set を登録する
 
+### プラグインのインストール
+
+- [docs/plugin-install.md](docs/plugin-install.md): 動いているサーバーにプラグインのライブラリをインストールする (`plugin` コマンドとライブラリの API)
+
 ## ライブラリ
 
 crate `jobworkerp-client` は、コマンドが使う gRPC クライアント (`JobworkerpClient`) と helper を、他の Rust プログラムからも使えるように提供します。
+`AUTH_TOKEN` を設定したサーバーには、`JobworkerpClient::with_auth_token` で接続に token を設定します。
 
 ## ライセンス
 

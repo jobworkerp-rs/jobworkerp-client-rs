@@ -161,8 +161,56 @@ fn color_enabled(is_tty: bool, no_color: Option<&OsStr>, term: Option<&str>) -> 
     is_tty && no_color.is_none() && term != Some("dumb")
 }
 
+/// Timestamp in milliseconds as a JSON value: raw for JSON output, so that it
+/// stays machine-readable, and as a UTC date time otherwise.
+#[must_use]
+pub fn format_timestamp(millis: i64, format: crate::display::DisplayFormat) -> JsonValue {
+    if format == crate::display::DisplayFormat::Json {
+        serde_json::json!(millis)
+    } else {
+        chrono::DateTime::<chrono::Utc>::from_timestamp_millis(millis).map_or_else(
+            || serde_json::json!(millis),
+            |dt| serde_json::json!(dt.format("%Y-%m-%d %H:%M:%S UTC").to_string()),
+        )
+    }
+}
+
+/// Enum value as its proto name without the type prefix, or its number when
+/// this client does not know it.
+#[must_use]
+pub fn proto_enum_name(name: Option<&str>, prefix: &str, value: i32) -> String {
+    name.map_or_else(
+        || value.to_string(),
+        |n| n.strip_prefix(prefix).unwrap_or(n).to_string(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn proto_enum_name_strips_the_prefix_or_shows_the_number() {
+        assert_eq!(
+            super::proto_enum_name(Some("STATE_LOADED"), "STATE_", 1),
+            "LOADED"
+        );
+        assert_eq!(super::proto_enum_name(Some("OTHER"), "STATE_", 1), "OTHER");
+        assert_eq!(super::proto_enum_name(None, "STATE_", 99), "99");
+    }
+
+    #[test]
+    fn test_format_timestamp() {
+        use crate::display::DisplayFormat;
+        let millis = 1_703_001_600_000_i64; // 2023-12-19 16:00:00 UTC
+        assert_eq!(
+            super::format_timestamp(millis, DisplayFormat::Json),
+            serde_json::json!(millis)
+        );
+        assert_eq!(
+            super::format_timestamp(millis, DisplayFormat::Table),
+            serde_json::json!("2023-12-19 16:00:00 UTC")
+        );
+    }
+
     use super::*;
     use serde_json::json;
 

@@ -1,18 +1,8 @@
 use crate::display::DisplayFormat;
+use crate::display::utils::format_timestamp;
 use crate::jobworkerp::data::WorkerInstance;
 use crate::jobworkerp::service::InstanceChannelInfo;
-use chrono::{DateTime, Utc};
 use serde_json::Value as JsonValue;
-
-fn format_timestamp(millis: i64, format: DisplayFormat) -> JsonValue {
-    match format {
-        DisplayFormat::Json => serde_json::json!(millis),
-        _ => DateTime::<Utc>::from_timestamp_millis(millis).map_or_else(
-            || serde_json::json!(millis),
-            |dt| serde_json::json!(dt.format("%Y-%m-%d %H:%M:%S UTC").to_string()),
-        ),
-    }
-}
 
 #[must_use]
 pub fn worker_instance_to_json(instance: &WorkerInstance, format: &DisplayFormat) -> JsonValue {
@@ -65,7 +55,9 @@ pub fn instance_channel_info_to_json(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::jobworkerp::data::{HostInfo, HostStatus, WorkerInstanceData, WorkerInstanceId};
+    use crate::jobworkerp::data::{
+        GpuInfo, HostInfo, HostStatus, WorkerInstanceData, WorkerInstanceId,
+    };
 
     fn instance(host_info: Option<HostInfo>, host_status: Option<HostStatus>) -> WorkerInstance {
         WorkerInstance {
@@ -116,6 +108,33 @@ mod tests {
             &DisplayFormat::Json,
         );
         assert_eq!(raw["host_status"]["updated_at"], 1_700_000_000_000_i64);
+    }
+
+    #[test]
+    fn the_gpu_compute_capability_and_driver_version_are_shown() {
+        let gpu = |compute_capability: Option<&str>, driver_version: Option<&str>| GpuInfo {
+            name: "RTX 4090".to_string(),
+            memory_total_bytes: Some(24),
+            compute_capability: compute_capability.map(str::to_string),
+            driver_version: driver_version.map(str::to_string),
+        };
+        let json = worker_instance_to_json(
+            &instance(
+                Some(HostInfo {
+                    gpus: vec![gpu(Some("8.9"), Some("570.86.15")), gpu(None, None)],
+                    ..Default::default()
+                }),
+                None,
+            ),
+            &DisplayFormat::Json,
+        );
+        let gpus = &json["host_info"]["gpus"];
+        assert_eq!(gpus[0]["compute_capability"], "8.9");
+        assert_eq!(gpus[0]["driver_version"], "570.86.15");
+        // A driver too old to report them leaves both unset.
+        assert!(gpus[1]["compute_capability"].is_null());
+        assert!(gpus[1]["driver_version"].is_null());
+        assert_eq!(gpus[1]["name"], "RTX 4090");
     }
 
     #[test]

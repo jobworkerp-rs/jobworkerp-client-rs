@@ -317,9 +317,7 @@ impl JobStatusCommand {
                                 );
                             }
                             tonic::Code::Unauthenticated => {
-                                eprintln!(
-                                    "Hint: Authentication required. Set AUTH_TOKEN header if server has AUTH_TOKEN configured"
-                                );
+                                eprintln!("{}", crate::command::AUTH_HINT);
                             }
                             _ => {}
                         }

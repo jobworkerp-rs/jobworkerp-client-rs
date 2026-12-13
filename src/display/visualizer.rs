@@ -78,8 +78,8 @@ impl JsonVisualizer for TableVisualizer {
             table.add_row(row);
         }
 
-        // Use simple preset to avoid complex formatting issues
-        table.load_preset(comfy_table::presets::NOTHING);
+        // Borderless style avoids complex formatting issues
+        table.load_style(comfy_table::presets::NOTHING);
 
         // Set column constraints based on content and no-truncate option
         for (i, key) in all_keys.iter().enumerate() {
@@ -756,6 +756,27 @@ mod tests {
         assert!(result.contains("value"));
         assert!(result.contains("test"));
         assert!(result.contains("42"));
+    }
+
+    #[test]
+    fn test_table_visualizer_draws_no_borders() {
+        let visualizer = TableVisualizer;
+        let options = DisplayOptions::default().with_color(false);
+        let data = vec![
+            json!({"name": "first", "value": 1}),
+            json!({"name": "second", "value": 2}),
+        ];
+        let result = visualizer.visualize(&data, &options);
+
+        assert!(
+            !result
+                .chars()
+                .any(|c| c == '|' || ('\u{2500}'..='\u{257F}').contains(&c)),
+            "table output must be borderless, got:\n{result}"
+        );
+        // Header plus one line per row; borderless tables add no separator lines.
+        assert_eq!(result.lines().count(), 3, "got:\n{result}");
+        assert!(result.lines().next().unwrap().contains("name"));
     }
 
     #[test]

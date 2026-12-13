@@ -62,7 +62,7 @@ jobworkerp-client [--address <URL>] [--timeout <MILLISECONDS>] <COMMAND>
 - `--address` is the jobworkerp gRPC endpoint (default `http://localhost:9000`).
   An `https://` URL connects over TLS.
 - Commands: `runner`, `worker`, `function`, `function-set`, `job`, `job-result`,
-  `job-status`, `worker-instance` and `manifest`. Run
+  `job-status`, `worker-instance`, `manifest` and `plugin`. Run
   `jobworkerp-client <COMMAND> --help` for their subcommands and options.
 - List and find commands take `--format table|card|json` (default `table`).
 
@@ -92,6 +92,10 @@ jobworkerp-client job-result listen --job-id <JOB_ID> --worker "SleepWorker" --t
 - `SESSION_ID` and `USER_ID` are sent with every request as metadata (a new
   session id is generated when `SESSION_ID` is not set; `USER_ID` defaults to
   `unknown`).
+- `AUTH_TOKEN`, when set, is sent with every request as the `jobworkerp-auth`
+  metadata, for a server that sets `AUTH_TOKEN`. It is sent even when empty,
+  as such a server expects. Without TLS (`https://`) the token travels in
+  plain text.
 - A `.env` file in the working directory is loaded at startup.
 - Each run writes a log file named `jobworkerp-client_<suffix>.log` to the
   working directory.
@@ -102,10 +106,16 @@ jobworkerp-client job-result listen --job-id <JOB_ID> --worker "SleepWorker" --t
 - [docs/function-set-yaml.md](docs/function-set-yaml.md): register function sets from YAML files
 - [docs/manifest-yaml.md](docs/manifest-yaml.md): register workers and function sets from one YAML manifest
 
+### Plugin installs
+
+- [docs/plugin-install.md](docs/plugin-install.md): install plugin libraries on a running server (`plugin` command and library API)
+
 ## Library
 
 The crate `jobworkerp-client` also provides the gRPC client (`JobworkerpClient`)
 and helpers used by the command, for use from other Rust programs.
+For a server that sets `AUTH_TOKEN`, set the token on the connection with
+`JobworkerpClient::with_auth_token`.
 
 ## License
 

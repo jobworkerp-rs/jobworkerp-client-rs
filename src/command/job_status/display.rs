@@ -7,9 +7,9 @@
 
 use crate::display::DisplayFormat;
 use crate::display::format::EnumFormatter;
+use crate::display::utils::format_timestamp;
 use crate::jobworkerp::data::JobProcessingStatus;
 use crate::jobworkerp::service::{JobProcessingStatusDetailResponse, JobProcessingStatusResponse};
-use chrono::{DateTime, Utc};
 use serde_json::Value as JsonValue;
 
 /// Formatter for `JobProcessingStatus` enum
@@ -36,18 +36,6 @@ impl EnumFormatter<JobProcessingStatus> for JobProcessingStatusFormatter {
             .to_string(),
             DisplayFormat::Json => status.as_str_name().to_string(),
         }
-    }
-}
-
-/// Format timestamp (milliseconds) as ISO 8601 string
-fn format_timestamp(millis: i64, format: DisplayFormat) -> JsonValue {
-    if format == DisplayFormat::Json {
-        serde_json::json!(millis)
-    } else {
-        DateTime::<Utc>::from_timestamp_millis(millis).map_or_else(
-            || serde_json::json!(millis),
-            |dt| serde_json::json!(dt.format("%Y-%m-%d %H:%M:%S UTC").to_string()),
-        )
     }
 }
 
@@ -130,18 +118,5 @@ mod tests {
             formatter.format(JobProcessingStatus::WaitResult, &DisplayFormat::Json),
             "WAIT_RESULT"
         );
-    }
-
-    #[test]
-    fn test_format_timestamp() {
-        let millis = 1_703_001_600_000_i64; // 2023-12-19 12:00:00 UTC
-
-        // JSON returns raw millis
-        let json_result = format_timestamp(millis, DisplayFormat::Json);
-        assert_eq!(json_result, serde_json::json!(millis));
-
-        // Other formats return formatted string
-        let table_result = format_timestamp(millis, DisplayFormat::Table);
-        assert!(table_result.is_string());
     }
 }
