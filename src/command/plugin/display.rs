@@ -26,6 +26,14 @@ pub fn capabilities_to_json(c: &PluginInstallCapabilities, format: DisplayFormat
         DisplayFormat::Json => serde_json::json!({"major": abi.major, "minor": abi.minor}),
         _ => serde_json::json!(format!("{}.{}", abi.major, abi.minor)),
     });
+    // Unset means the server did not probe (or predates the field); an empty
+    // list means it found none, so the two stay apart in every format. Only a
+    // table folds a list into "[N items]", so only there the names are joined;
+    // a card lists them one per line without cutting a long joined string.
+    let cuda_libraries = c.cuda_libraries.as_ref().map(|cuda| match format {
+        DisplayFormat::Table => serde_json::json!(cuda.loadable.join(", ")),
+        DisplayFormat::Card | DisplayFormat::Json => serde_json::json!(cuda.loadable),
+    });
     serde_json::json!({
         "enabled": c.enabled,
         "unavailable_reason": unavailable_reason,
@@ -33,6 +41,8 @@ pub fn capabilities_to_json(c: &PluginInstallCapabilities, format: DisplayFormat
         "abi": abi,
         "max_file_bytes": c.max_file_bytes,
         "free_bytes": c.free_bytes,
+        "x86_64_level": c.x86_64_level,
+        "cuda_libraries": cuda_libraries,
     })
 }
 
@@ -76,7 +86,7 @@ pub fn install_response_to_json(r: &InstallPluginResponse, format: DisplayFormat
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::jobworkerp::data::{PluginAbiVersion, PluginArtifact, RunnerId};
+    use crate::jobworkerp::data::{CudaLibraries, PluginAbiVersion, PluginArtifact, RunnerId};
 
     fn artifact(version: &str) -> PluginArtifact {
         PluginArtifact {
@@ -109,6 +119,10 @@ mod tests {
             abi: Some(PluginAbiVersion { major: 2, minor: 1 }),
             max_file_bytes: 1024,
             free_bytes: Some(4096),
+            x86_64_level: Some(3),
+            cuda_libraries: Some(CudaLibraries {
+                loadable: vec!["libcudart.so.13".to_string(), "libcublas.so.13".to_string()],
+            }),
         };
         let json = capabilities_to_json(&c, DisplayFormat::Card);
         assert_eq!(json["enabled"], true);
@@ -117,9 +131,44 @@ mod tests {
         assert_eq!(json["abi"], "2.1");
         assert_eq!(json["max_file_bytes"], 1024);
         assert_eq!(json["free_bytes"], 4096);
+        assert_eq!(json["x86_64_level"], 3);
+        let libraries = serde_json::json!(["libcudart.so.13", "libcublas.so.13"]);
+        assert_eq!(json["cuda_libraries"], libraries);
 
         let raw = capabilities_to_json(&c, DisplayFormat::Json);
         assert_eq!(raw["abi"], serde_json::json!({"major": 2, "minor": 1}));
+        assert_eq!(raw["cuda_libraries"], libraries);
+
+        let table = capabilities_to_json(&c, DisplayFormat::Table);
+        assert_eq!(table["cuda_libraries"], "libcudart.so.13, libcublas.so.13");
+    }
+
+    #[test]
+    fn no_cuda_library_found_differs_from_not_probed() {
+        let probed = PluginInstallCapabilities {
+            cuda_libraries: Some(CudaLibraries { loadable: vec![] }),
+            ..PluginInstallCapabilities::default()
+        };
+        assert_eq!(
+            capabilities_to_json(&probed, DisplayFormat::Table)["cuda_libraries"],
+            ""
+        );
+        for format in [DisplayFormat::Card, DisplayFormat::Json] {
+            assert_eq!(
+                capabilities_to_json(&probed, format)["cuda_libraries"],
+                serde_json::json!([])
+            );
+        }
+        let not_probed = PluginInstallCapabilities::default();
+        for format in [
+            DisplayFormat::Table,
+            DisplayFormat::Card,
+            DisplayFormat::Json,
+        ] {
+            let json = capabilities_to_json(&not_probed, format);
+            assert!(json["cuda_libraries"].is_null());
+            assert!(json["x86_64_level"].is_null());
+        }
     }
 
     #[test]
@@ -131,6 +180,8 @@ mod tests {
             abi: None,
             max_file_bytes: 1024,
             free_bytes: None,
+            x86_64_level: None,
+            cuda_libraries: None,
         };
         let json = capabilities_to_json(&c, DisplayFormat::Table);
         assert_eq!(json["enabled"], false);

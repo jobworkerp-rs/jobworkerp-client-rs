@@ -23,7 +23,8 @@ Library users set the token on the connection with `JobworkerpClient::with_auth_
 
 ```sh
 # What the server accepts: whether installs are enabled (and why not),
-# target triple, plugin ABI version, size limit and free space
+# target triple, plugin ABI version, size limit, free space, the x86-64
+# level of its CPU and the CUDA libraries it can load (jobworkerp 0.28.0 or later)
 jobworkerp-client plugin capabilities
 
 # Install a plugin, or switch an installed plugin to another version
@@ -49,6 +50,8 @@ jobworkerp-client plugin uninstall --plugin-id hello [--force]
 `uninstall` without `--force` fails with `IN_USE` when workers or function sets use the runner. The error lists them.
 
 `capabilities`, `list` and `install` take `--format table|card|json`. In JSON, timestamps are Unix milliseconds and the ABI version is an object.
+
+In `capabilities`, `x86_64_level` (1 to 4) is `null` on other architectures and on servers before 0.28.0. `cuda_libraries` lists the sonames (in a table, joined with `, `). It is `null` when the server did not probe (installs unavailable, not Linux, or before 0.28.0); an empty list (an empty string in a table) means it probed and found none.
 
 When a call fails, the command prints the reason and exits with status 1.
 

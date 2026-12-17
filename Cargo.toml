@@ -1,6 +1,6 @@
 [package]
 name = "jobworkerp-client"
-version = "0.8.0"
+version = "0.9.0"
 authors = ["sutr-app"]
 edition = "2024"
 license = "MIT"

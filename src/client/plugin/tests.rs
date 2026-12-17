@@ -162,6 +162,8 @@ fn sample_capabilities() -> PluginInstallCapabilities {
         abi: Some(PluginAbiVersion { major: 2, minor: 1 }),
         max_file_bytes: 1024,
         free_bytes: Some(4096),
+        x86_64_level: Some(3),
+        cuda_libraries: None,
     }
 }
 
